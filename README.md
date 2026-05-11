@@ -1,6 +1,6 @@
 # 오늘의 명언 생성기
 
-React + Vite 프론트엔드와 Express 서버를 함께 사용하는 다국어 명언 웹앱입니다.
+React + Vite 프론트엔드와 Express 서버, 그리고 Vercel 서버리스 API를 함께 사용하는 다국어 명언 웹앱입니다.
 
 현재 버전은 두 가지 흐름을 함께 제공합니다.
 
@@ -30,7 +30,7 @@ React + Vite 프론트엔드와 Express 서버를 함께 사용하는 다국어 
 ## 기술 스택
 
 - Frontend: `React`, `Vite`
-- Backend: `Express`, `cors`, `dotenv`
+- Backend: `Express`, `Vercel Serverless Functions`, `cors`, `dotenv`
 - AI / Search: `OpenAI Node SDK`
 - Storage: `localStorage`
 
@@ -60,7 +60,7 @@ React + Vite 프론트엔드와 Express 서버를 함께 사용하는 다국어 
 OPENAI_API_KEY=your_openai_api_key
 ```
 
-서버는 `server/index.js`에서 `dotenv`로 이 값을 읽습니다.
+로컬 Express 서버와 Vercel 서버리스 함수 모두 `OPENAI_API_KEY`를 사용합니다.
 
 ## 실행 방법
 
@@ -83,6 +83,24 @@ npm run dev:all
 ```
 
 개발 중 프론트엔드는 Vite 프록시를 통해 `/api/quote` 요청을 `http://localhost:3001`로 전달합니다.
+
+## 배포 환경
+
+이 프로젝트는 두 환경을 모두 지원합니다.
+
+### 로컬 개발 환경
+- `server/index.js`가 Express 서버로 실행됩니다.
+- Vite 개발 서버가 `/api/quote`를 로컬 Express 서버로 프록시합니다.
+
+### Vercel 배포 환경
+- `api/quote.js`가 서버리스 함수로 실행됩니다.
+- 프론트의 `fetch('/api/quote')`는 Vercel 함수로 직접 연결됩니다.
+- 이때 로컬 전용 `server/index.js`는 배포 환경에서 직접 실행되지 않습니다.
+
+즉, 현재 구조는 다음과 같습니다.
+
+- 로컬 개발: `Vite -> Express(/api/quote)`
+- Vercel 배포: `Vercel Frontend -> api/quote.js`
 
 ## 사용 방법
 
@@ -143,6 +161,32 @@ npm run dev:all
 }
 ```
 
+## Vercel 배포 이슈와 수정 내용
+
+배포 후 화면에 아래와 비슷한 에러가 날 수 있었습니다.
+
+```text
+Unexpected token 'T', "The page c"... is not valid JSON
+```
+
+원인:
+
+- 프론트는 `/api/quote`가 항상 JSON을 반환한다고 가정하고 `response.json()`을 바로 호출했습니다.
+- 하지만 Vercel에서는 로컬 Express 서버가 그대로 실행되지 않기 때문에, `/api/quote`가 HTML 오류 페이지를 반환하는 상황이 생길 수 있었습니다.
+- 그 결과 브라우저가 HTML을 JSON으로 파싱하려다 에러가 발생했습니다.
+
+수정 내용:
+
+- `server/quoteService.js`를 추가해 실제 명언 검색 로직을 공용 모듈로 분리
+- `api/quote.js`를 추가해 Vercel에서 직접 실행되는 서버리스 API 구현
+- `server/index.js`는 로컬 개발용 Express 라우터로 정리
+- `src/App.jsx`에서 JSON이 아닌 응답도 안전하게 처리하도록 개선
+
+배포 시 꼭 확인할 점:
+
+- Vercel 프로젝트 환경 변수에 `OPENAI_API_KEY` 등록
+- 최신 커밋으로 다시 배포
+
 ## 주요 파일 구조
 
 - `src/App.jsx`
@@ -159,10 +203,19 @@ npm run dev:all
   - 반응형 스타일
 
 - `server/index.js`
-  - Express 서버
-  - OpenAI API 호출
-  - 실제 명언 검색용 프롬프트
-  - 응답 파싱 및 오류 처리
+  - 로컬 개발용 Express 서버
+  - `/api/quote` 라우터 연결
+
+- `server/quoteService.js`
+  - 실제 명언 검색 공용 로직
+  - OpenAI 웹 검색 호출
+  - 프롬프트 생성
+  - 응답 파싱 및 오류 표준화
+
+- `api/quote.js`
+  - Vercel 서버리스 함수
+  - 배포 환경에서 `/api/quote` 처리
+  - `server/quoteService.js` 재사용
 
 - `vite.config.js`
   - `/api` 프록시 설정
@@ -226,6 +279,18 @@ npm run dev:all
 - 실제 저자 검증
 - `AI Generated` 제거
 
+### 단계 5: Vercel 배포 대응
+
+핵심 요구:
+
+> vercel에 배포를 했는데 에러가 나는 이유가 뭔지 알려주고 수정해줘요
+
+이 단계에서 만들어진 핵심:
+
+- Vercel 서버리스 API 함수 추가
+- 실제 명언 검색 로직 공용 모듈화
+- HTML 오류 페이지를 JSON으로 오해하지 않도록 프론트 응답 처리 강화
+
 ## 현재 서버 핵심 프롬프트
 
 현재 `server/index.js`의 핵심 프롬프트는 "새 명언 생성"이 아니라 "실제 명언 조사"에 맞춰져 있습니다.
@@ -254,9 +319,10 @@ npm run dev:all
 ## 현재 구현상의 주의점
 
 - React에서 직접 OpenAI API를 호출하지 않습니다.
-- 서버에서만 `OPENAI_API_KEY`를 읽습니다.
+- 로컬 Express 서버와 Vercel 함수에서만 `OPENAI_API_KEY`를 읽습니다.
 - 실제 명언 검색 결과는 웹 검색 품질에 영향을 받습니다.
 - 따라서 대부분의 경우 실제 저자가 잘 반환되지만, 드물게 검색 결과가 부족하면 실패 응답이 나올 수 있습니다.
+- 배포 환경에서는 `api/quote.js`가 실제 API 엔드포인트입니다.
 
 ## 검증 기록
 

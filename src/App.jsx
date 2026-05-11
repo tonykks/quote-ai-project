@@ -25,6 +25,20 @@ const withLanguage = (quote) => ({
   language: quote.language || DEFAULT_LANGUAGE,
 })
 
+const parseApiResponse = async (response) => {
+  const raw = await response.text()
+
+  try {
+    return raw ? JSON.parse(raw) : {}
+  } catch {
+    if (!response.ok) {
+      throw new Error('서버가 JSON이 아닌 응답을 반환했습니다. 배포된 API 설정을 확인해주세요.')
+    }
+
+    throw new Error('서버 응답을 해석하지 못했습니다.')
+  }
+}
+
 function App() {
   // 사용자가 입력한 주제
   const [topicInput, setTopicInput] = useState('')
@@ -138,7 +152,7 @@ function App() {
         body: JSON.stringify({ topic: keyword, language }),
       })
 
-      const data = await response.json()
+      const data = await parseApiResponse(response)
 
       if (!response.ok) {
         throw new Error(data.message || '실제 명언을 찾는 중 오류가 발생했습니다.')
